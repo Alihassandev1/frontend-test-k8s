@@ -65,37 +65,3 @@ jobs:
           tags: |
             ${{ steps.image.outputs.name }}:latest
             ${{ steps.image.outputs.name }}:${{ github.sha }}
-
-  deploy:
-    name: Deploy to Kubernetes
-    needs: build-and-push
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    env:
-      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
-    steps:
-      - name: Checkout
-        if: env.KUBE_CONFIG != ''
-        uses: actions/checkout@v4
-      - name: Normalize image name to lowercase
-        if: env.KUBE_CONFIG != ''
-        id: image
-        run: echo "name=ghcr.io/$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-      - name: Install kubectl
-        if: env.KUBE_CONFIG != ''
-        uses: azure/setup-kubectl@v4
-      - name: Configure cluster access
-        if: env.KUBE_CONFIG != ''
-        run: |
-          mkdir -p "$HOME/.kube"
-          printf '%s' "$KUBE_CONFIG" | base64 -d > "$HOME/.kube/config"
-          chmod 600 "$HOME/.kube/config"
-      - name: Apply manifests and roll out image
-        if: env.KUBE_CONFIG != ''
-        run: |
-          kubectl apply -f k8s/deployment.yaml
-          kubectl set image deployment/inventory-frontend frontend=${{ steps.image.outputs.name }}:${{ github.sha }} -n inventory
-          kubectl rollout status deployment/inventory-frontend -n inventory --timeout=180s
-      - name: Explain skipped deployment
-        if: env.KUBE_CONFIG == ''
-        run: echo "KUBE_CONFIG is not configured; image was published but Kubernetes deployment was skipped."
