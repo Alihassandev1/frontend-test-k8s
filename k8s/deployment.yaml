@@ -20,6 +20,12 @@ spec:
           ports:
             - name: http
               containerPort: 80
+          env:
+            - name: API_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: inventory-frontend-config
+                  key: API_BASE_URL
           readinessProbe:
             httpGet:
               path: /healthz
