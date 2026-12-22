@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inventory-frontend-config
+  namespace: inventory
+data:
+  # Must be reachable from the visitor's browser, not just from cluster pods.
+  API_BASE_URL: "https://YOUR_BACKEND_PUBLIC_HOST"
