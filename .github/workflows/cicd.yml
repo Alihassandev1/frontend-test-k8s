@@ -22,8 +22,14 @@ jobs:
         run: |
           test -s index.html
           test -s config.js
+          test -s config.js.template
+          test -s docker-entrypoint/40-runtime-config.sh
           test -s Dockerfile
           test -s nginx.conf
+          test -s k8s/configmap.yaml
+          test -s k8s/deployment.yaml
+      - name: Validate runtime entrypoint
+        run: sh -n docker-entrypoint/40-runtime-config.sh
       - name: Validate JavaScript syntax
         run: |
           python3 - <<'PY'
