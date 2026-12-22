@@ -8,55 +8,88 @@ A minimal static inventory dashboard for the FastAPI + PostgreSQL inventory API.
 - Inventory table
 - Create inventory items through `POST /items`
 - Docker image and Kubernetes manifests
+- Runtime API URL injection (the same image can run in different environments)
 
-## Run locally
+## Runtime API configuration
 
-Set the API URL in `config.js`:
+The frontend does **not** bake the backend URL into the Docker image.
+
+At container startup, `docker-entrypoint/40-runtime-config.sh` reads the `API_BASE_URL` environment variable and generates `/usr/share/nginx/html/config.js` from `config.js.template`. The browser then reads:
+
+```js
+window.APP_CONFIG.API_BASE_URL
+```
+
+### Run locally with Docker
+
+Pass the backend URL when starting the container:
+
+```bash
+docker build -t inventory-frontend .
+docker run --rm -p 8080:80 \
+  -e API_BASE_URL=http://host.docker.internal:8000 \
+  inventory-frontend
+```
+
+Open http://localhost:8080. On Linux, if `host.docker.internal` is not available, use the host's reachable IP address (or add Docker's `host-gateway` mapping).
+
+For local static development without Docker, edit `config.js` and serve the directory:
 
 ```js
 window.APP_CONFIG = { API_BASE_URL: "http://localhost:8000" };
 ```
 
-Serve the directory with any static web server, for example:
+### Kubernetes
 
-```bash
-python -m http.server 5500
+The Deployment reads `API_BASE_URL` from the `inventory-frontend-config` ConfigMap. Set the value to the backend URL that the **user's browser can reach**:
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inventory-frontend-config
+  namespace: inventory
+data:
+  API_BASE_URL: "https://api.example.com"
 ```
 
-Open http://localhost:5500.
-
-The backend must allow this frontend origin in its CORS configuration. For a deployed frontend, add its exact origin to the backend's `ALLOWED_ORIGINS` environment variable.
-
-## Docker
+Apply the namespace, ConfigMap, and Deployment:
 
 ```bash
-docker build -t inventory-frontend .
-docker run --rm -p 8080:80 inventory-frontend
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/configmap.yaml
+kubectl apply -f k8s/deployment.yaml
+kubectl rollout status deployment/inventory-frontend -n inventory
 ```
 
-Open http://localhost:8080.
+If your namespace is already present, applying the namespace manifest again is harmless.
+
+**Important networking detail:** this URL is inserted into JavaScript and the HTTP request is made by the visitor's browser. Therefore, a Kubernetes-only DNS name such as `http://inventory-api:8000` normally will **not** work in the browser. Use an externally reachable backend URL (Ingress, LoadBalancer, or another public/reachable endpoint). The backend must also allow the frontend's origin in its CORS configuration.
+
+When you change the ConfigMap, restart the frontend Pods so the startup script regenerates `config.js`:
+
+```bash
+kubectl rollout restart deployment/inventory-frontend -n inventory
+kubectl rollout status deployment/inventory-frontend -n inventory
+```
+
+You can verify the generated runtime configuration with:
+
+```bash
+kubectl exec -n inventory deploy/inventory-frontend -- \
+  cat /usr/share/nginx/html/config.js
+```
 
 ## GitHub Actions CI/CD
 
 Workflow: `.github/workflows/cicd.yml`
 
-1. Validates required frontend files and JavaScript syntax on pushes and pull requests.
+1. Validates required frontend/runtime-configuration files and JavaScript syntax on pushes and pull requests.
 2. Builds a Docker image and pushes `latest` and the commit-SHA tag to GitHub Container Registry (GHCR) on pushes to `main`.
-3. Deploys to Kubernetes when the repository secret `KUBE_CONFIG` is configured.
 
-### Configure deployment
+The image is environment-independent. Configure `API_BASE_URL` in Kubernetes; do not rebuild the image just to change the backend URL.
 
-1. In GitHub repository Settings → Secrets and variables → Actions, add a repository secret named `KUBE_CONFIG`. Its value must be the base64-encoded kubeconfig for a cluster reachable from GitHub-hosted runners.
-2. Ensure the cluster can pull the GHCR image. For a private package, create an imagePullSecret and reference it in the Deployment; public packages can be pulled without credentials.
-3. The workflow creates/updates the `inventory` namespace resources and waits for rollout.
-
-To encode kubeconfig:
-
-```bash
-base64 -w 0 ~/.kube/config
-```
-
-### Access the service
+## Access the service
 
 The Kubernetes Service is NodePort `30080`. Once deployed and network rules allow it, open:
 
